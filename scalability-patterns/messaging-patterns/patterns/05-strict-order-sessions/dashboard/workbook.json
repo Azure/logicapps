@@ -1,0 +1,116 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "title",
+      "content": {
+        "json": "## 05-strict-order-sessions\n\nSet the time range to cover the test run. The workflow parameter sets the workflow that some queries measure."
+      }
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d01",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 3600000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 1800000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d02",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workflow",
+            "type": 1,
+            "isRequired": true,
+            "value": "orders-strict-order-session"
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "name": "actions-by-status",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "actions-by-status",
+        "query": "let startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';// Action and trigger outcomes: count per name, status and result code. Shows session-operation 400/502 failures.\r\nrequests | where timestamp between (startTime .. endTime) | where customDimensions.Category in ('Workflow.Operations.Actions', 'Workflow.Operations.Triggers') | where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow | extend actionName = coalesce(tostring(parse_json(tostring(customDimensions.resource)).actionName), tostring(parse_json(tostring(customDimensions.resource)).triggerName), name), status = tostring(customDimensions.prop__status), code = tostring(customDimensions.prop__statusCode) | summarize count() by actionName, status, code, resultCode, success | order by actionName asc, count_ desc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "messages-per-run",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "messages-per-run",
+        "query": "let startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';// Messages processed per run (one run handles one session batch): distribution of Upsert_order count per run.\r\nrequests | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Actions' | where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow | where name endswith 'Upsert_order' or tostring(parse_json(tostring(customDimensions.resource)).actionName) == 'Upsert_order' | summarize messages = count() by runId = tostring(parse_json(tostring(customDimensions.resource)).runId) | summarize runs = count(), avgMessagesPerRun = round(avg(messages), 2), p50 = percentile(messages, 50), p95 = percentile(messages, 95), maxMessages = max(messages)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "runs-per-second",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "runs-per-second",
+        "query": "let startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';// Runs and upserts per 10 s bucket while work is flowing: mean, p90 and peak per second.\r\nrequests | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Actions' | where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow | where name endswith 'Upsert_order' or tostring(parse_json(tostring(customDimensions.resource)).actionName) == 'Upsert_order' | summarize upserts = count() by bucket = bin(timestamp, 10s) | extend perSecond = upserts / 10.0 | summarize buckets = count(), meanPerSecond = round(avg(perSecond), 2), p90PerSecond = percentile(perSecond, 90), peakPerSecond = max(perSecond)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "timeline-per-minute",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "timeline-per-minute",
+        "query": "let startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Per minute: entry runs, Cosmos upserts and host instances, for a side-by-side timeline.\r\nlet runs = traces | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd' | where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow | summarize runs = count() by minute = bin(timestamp, 1m);\r\nlet ups = requests | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Actions' | where tostring(customDimensions.prop__actionName) == 'Upsert_order' or name endswith 'Upsert_order' | summarize upserts = count() by minute = bin(timestamp, 1m);\r\nlet inst = union requests, traces | where timestamp between (startTime .. endTime) | where cloud_RoleInstance != '' | summarize instances = dcount(cloud_RoleInstance) by minute = bin(timestamp, 1m);\r\ninst | join kind=fullouter runs on minute | join kind=fullouter ups on minute\r\n| project minute = coalesce(minute, minute1, minute2), instances, runs, upserts\r\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    }
+  ],
+  "isLocked": false
+}

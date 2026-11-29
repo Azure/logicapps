@@ -1,0 +1,186 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "title",
+      "content": {
+        "json": "## 01-parallel-child-workflow-type\n\nSet the time range to cover the test run. The workflow parameter sets the workflow that some queries measure."
+      }
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d01",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 3600000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 1800000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d02",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workflow",
+            "type": 1,
+            "isRequired": true,
+            "value": "orders-stateless-child"
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "name": "action-durations",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "action-durations",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Duration percentiles per action across all workflows (one row per workflow/action).\r\n// apiName identifies built-in connectors (serviceBus, AzureCosmosDB); actionType the action kind.\r\nrequests\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Actions'\r\n| extend workflowName = tostring(parse_json(tostring(customDimensions.resource)).workflowName),\r\n         actionType = tostring(customDimensions.actionType), apiName = tostring(customDimensions.apiName)\r\n| summarize count = count(), failed = countif(success == false), p50 = percentile(duration, 50), p95 = percentile(duration, 95), p99 = percentile(duration, 99)\r\n    by workflowName, action = name, actionType, apiName\r\n| order by workflowName asc, p95 desc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "custom-code-logs",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "custom-code-logs",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// ILogger output from the C# custom code function. The function host writes it with\r\n// Category 'Function.<FunctionName>.User'; for this kit 'Function.OrderEnricher.User'.\r\ntraces\r\n| where timestamp between (startTime .. endTime)\r\n| where tostring(customDimensions.Category) startswith 'Function.' and tostring(customDimensions.Category) endswith '.User'\r\n| project timestamp, category = tostring(customDimensions.Category), severityLevel, message,\r\n    invocationId = tostring(customDimensions.InvocationId), cloud_RoleInstance\r\n| order by timestamp desc\r\n| take 200",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "end-to-end-latency",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "end-to-end-latency",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Latency from the producer timestamp (sentAtUtc) and broker timestamp (enqueuedTimeUtc)\r\n// to the end of the last action that carries trackedProperties.sentAtUtc.\r\n// Contract: each pattern's entry workflow sets trackedProperties messageId, sentAtUtc and\r\n// enqueuedTimeUtc on its final processing action.\r\nrequests\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Actions'\r\n| extend tp = parse_json(tostring(customDimensions.trackedProperties))\r\n| where isnotempty(tp.sentAtUtc)\r\n| extend workflowName = tostring(parse_json(tostring(customDimensions.resource)).workflowName)\r\n| where workflowName == workflow\r\n| extend messageId = tostring(tp.messageId), sentAt = todatetime(tp.sentAtUtc), enqueuedAt = todatetime(tp.enqueuedTimeUtc)\r\n| extend finishedAt = timestamp + totimespan(duration * 10000)\r\n| summarize finishedAt = max(finishedAt), sentAt = min(sentAt), enqueuedAt = min(enqueuedAt) by messageId\r\n| extend e2eMs = datetime_diff('millisecond', finishedAt, sentAt), fromEnqueueMs = datetime_diff('millisecond', finishedAt, enqueuedAt)\r\n| summarize messages = count(), p50 = percentile(e2eMs, 50), p95 = percentile(e2eMs, 95), p99 = percentile(e2eMs, 99), maxMs = max(e2eMs),\r\n    enqueueP50 = percentile(fromEnqueueMs, 50), enqueueP95 = percentile(fromEnqueueMs, 95)\r\n    by minute = bin(finishedAt, 1m)\r\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "failure-details",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "failure-details",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Top failure reasons for failed runs and actions.\r\nunion\r\n(traces\r\n | where timestamp between (startTime .. endTime)\r\n | where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd'\r\n | extend props = parse_json(tostring(customDimensions.prop__properties))\r\n | where tostring(props.status) != 'Succeeded'\r\n | project source = 'run', name = tostring(parse_json(tostring(customDimensions.resource)).workflowName), detail = tostring(customDimensions.prop__error)),\r\n(requests\r\n | where timestamp between (startTime .. endTime)\r\n | where customDimensions.Category == 'Workflow.Operations.Actions' and success == false\r\n | project source = 'action', name, detail = tostring(resultCode)),\r\n(exceptions\r\n | where timestamp between (startTime .. endTime)\r\n | project source = 'exception', name = tostring(customDimensions.Category), detail = substring(outerMessage, 0, 200))\r\n| summarize count = count() by source, name, detail\r\n| order by count desc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "failures",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "failures",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Failures per minute: failed runs, failed actions, failed trigger fires (excluding empty polls)\r\n// and exceptions.\r\nlet failedRuns = traces\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd'\r\n| extend status = tostring(parse_json(tostring(customDimensions.prop__properties)).status)\r\n| where status != 'Succeeded'\r\n| summarize failedRuns = count() by minute = bin(timestamp, 1m);\r\nlet failedActions = requests\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Actions' and success == false\r\n| summarize failedActions = count() by minute = bin(timestamp, 1m);\r\nlet failedTriggers = requests\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Triggers' and success == false and resultCode != '0'\r\n| summarize failedTriggers = count() by minute = bin(timestamp, 1m);\r\nlet exceptionsPerMinute = exceptions\r\n| where timestamp between (startTime .. endTime)\r\n| summarize exceptions = count() by minute = bin(timestamp, 1m);\r\nrange minute from bin(startTime, 1m) to bin(endTime, 1m) step 1m\r\n| join kind=leftouter failedRuns on minute\r\n| join kind=leftouter failedActions on minute\r\n| join kind=leftouter failedTriggers on minute\r\n| join kind=leftouter exceptionsPerMinute on minute\r\n| project minute, failedRuns = coalesce(failedRuns, 0), failedActions = coalesce(failedActions, 0),\r\n    failedTriggers = coalesce(failedTriggers, 0), exceptions = coalesce(exceptions, 0)\r\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "instances-per-minute",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "instances-per-minute",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Number of distinct Logic App host instances that sent telemetry per minute.\r\n// This approximates the instance count of the elastic Workflow Standard plan.\r\nunion requests, traces\r\n| where timestamp between (startTime .. endTime)\r\n| where cloud_RoleInstance != ''\r\n| summarize instances = dcount(cloud_RoleInstance) by minute = bin(timestamp, 1m)\r\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "run-duration-percentiles",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "run-duration-percentiles",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Run duration (run start to run end, in ms) per minute for every workflow in the app.\r\n// The entry workflow's duration excludes queue wait time; see end-to-end-latency.kql.\r\ntraces\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Runs'\r\n| where customDimensions.EventName == 'WorkflowRunEnd'\r\n| extend workflowName = tostring(parse_json(tostring(customDimensions.resource)).workflowName)\r\n| extend durationMs = todouble(customDimensions.prop__durationInMilliseconds)\r\n| summarize runs = count(), p50 = percentile(durationMs, 50), p95 = percentile(durationMs, 95), p99 = percentile(durationMs, 99), maxMs = max(durationMs)\r\n    by minute = bin(timestamp, 1m), workflowName\r\n| order by minute asc, workflowName asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "runs-per-minute",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "runs-per-minute",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Completed runs of the entry workflow per minute, split by status.\r\n// Source: v2 telemetry traces, Category 'Workflow.Operations.Runs', EventName 'WorkflowRunEnd'.\r\ntraces\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Runs'\r\n| where customDimensions.EventName == 'WorkflowRunEnd'\r\n| extend workflowName = tostring(parse_json(tostring(customDimensions.resource)).workflowName)\r\n| where workflowName == workflow\r\n| extend status = tostring(parse_json(tostring(customDimensions.prop__properties)).status)\r\n| summarize runs = count(), succeeded = countif(status == 'Succeeded'), failed = countif(status != 'Succeeded') by minute = bin(timestamp, 1m)\r\n| extend runsPerSecond = round(runs / 60.0, 2)\r\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "summary",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "summary",
+        "query": "// portal (Application Insights > Logs), replace them with literal values.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// One-row summary for the run window (entry workflow).\r\nlet ends = traces\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd'\r\n| extend workflowName = tostring(parse_json(tostring(customDimensions.resource)).workflowName)\r\n| where workflowName == workflow\r\n| extend status = tostring(parse_json(tostring(customDimensions.prop__properties)).status), durationMs = todouble(customDimensions.prop__durationInMilliseconds);\r\nlet e2e = requests\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Actions'\r\n| extend tp = parse_json(tostring(customDimensions.trackedProperties))\r\n| where isnotempty(tp.sentAtUtc)\r\n| where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow\r\n| summarize finishedAt = max(timestamp + totimespan(duration * 10000)), sentAt = min(todatetime(tp.sentAtUtc)) by messageId = tostring(tp.messageId)\r\n| extend e2eMs = datetime_diff('millisecond', finishedAt, sentAt)\r\n| summarize e2eP50 = percentile(e2eMs, 50), e2eP95 = percentile(e2eMs, 95), e2eP99 = percentile(e2eMs, 99), firstSent = min(sentAt), lastFinished = max(finishedAt), trackedMessages = count();\r\nlet inst = union requests, traces\r\n| where timestamp between (startTime .. endTime)\r\n| summarize instances = dcount(cloud_RoleInstance) by bin(timestamp, 1m)\r\n| summarize maxInstances = max(instances);\r\nends\r\n| summarize runsCompleted = count(), runsSucceeded = countif(status == 'Succeeded'), runsFailed = countif(status != 'Succeeded'),\r\n    runP50 = percentile(durationMs, 50), runP95 = percentile(durationMs, 95), runP99 = percentile(durationMs, 99),\r\n    firstEnd = min(timestamp), lastEnd = max(timestamp)\r\n| extend peakRunsPerMinute = toscalar(ends | summarize count() by bin(timestamp, 1m) | summarize max(count_))\r\n| extend k = 1\r\n| join kind=inner (e2e | extend k = 1) on k\r\n| join kind=inner (inst | extend k = 1) on k\r\n| extend drainSeconds = datetime_diff('second', lastFinished, firstSent)\r\n| extend avgMessagesPerSecond = round(todouble(trackedMessages) / iif(drainSeconds > 0, drainSeconds, 1), 2),\r\n    peakRunsPerSecond = round(peakRunsPerMinute / 60.0, 2)\r\n| project runsCompleted, runsSucceeded, runsFailed, trackedMessages, avgMessagesPerSecond, peakRunsPerSecond,\r\n    runP50, runP95, runP99, e2eP50, e2eP95, e2eP99, maxInstances, firstSent, lastFinished, drainSeconds",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    }
+  ],
+  "isLocked": false
+}

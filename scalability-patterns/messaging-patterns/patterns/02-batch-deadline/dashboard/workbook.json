@@ -1,0 +1,116 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "title",
+      "content": {
+        "json": "## 02-batch-deadline\n\nSet the time range to cover the test run. The workflow parameter sets the workflow that some queries measure."
+      }
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d01",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 3600000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 1800000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d02",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workflow",
+            "type": 1,
+            "isRequired": true,
+            "value": "process-batch-item"
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "name": "completion-time",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "completion-time",
+        "query": "// Set startUtc to the moment the workflows were enabled (T0) so the \"since start\" columns measure the deadline.\nlet startTime = datetime({TimeRange:start});\nlet endTime = datetime({TimeRange:end});\nlet workflow = '{Workflow}';// Completion: last finished child action after T0, with latency percentiles. e2e is from the producer's\n// sentAtUtc (includes the preload wait); sinceStart is from T0, which is what the deadline measures.\nrequests\n| where timestamp between (startTime .. endTime)\n| where customDimensions.Category == 'Workflow.Operations.Actions'\n| extend tp = parse_json(tostring(customDimensions.trackedProperties))\n| where isnotempty(tp.sentAtUtc)\n| where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow\n| extend messageId = tostring(tp.messageId), sentAt = todatetime(tp.sentAtUtc), enqueuedAt = todatetime(tp.enqueuedTimeUtc)\n| extend finishedAt = timestamp + totimespan(duration * 10000)\n| summarize finishedAt = max(finishedAt), sentAt = min(sentAt), enqueuedAt = min(enqueuedAt), actionMs = max(duration) by messageId\n| extend e2eMs = datetime_diff('millisecond', finishedAt, sentAt), sinceStartMs = datetime_diff('millisecond', finishedAt, startTime)\n| summarize messages = count(), firstSent = min(sentAt), lastSent = max(sentAt), firstFinished = min(finishedAt), lastFinished = max(finishedAt),\n    sinceStartP50 = percentile(sinceStartMs, 50), sinceStartP95 = percentile(sinceStartMs, 95),\n    e2eP50 = percentile(e2eMs, 50), e2eP95 = percentile(e2eMs, 95), e2eMax = max(e2eMs),\n    childP50 = percentile(actionMs, 50), childP95 = percentile(actionMs, 95)\n| extend finishMinutesAfterStart = round(datetime_diff('second', lastFinished, startTime) / 60.0, 2)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "instance-minutes",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "instance-minutes",
+        "query": "let startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Instance-minutes: the sum over minutes of distinct host instances that sent telemetry.\r\n// It approximates billed WS1 instance time for the window; idle prewarmed instances count too.\r\nunion requests, traces\r\n| where timestamp between (startTime .. endTime)\r\n| where cloud_RoleInstance != ''\r\n| summarize instances = dcount(cloud_RoleInstance) by minute = bin(timestamp, 1m)\r\n| summarize instanceMinutes = sum(instances), peakInstances = max(instances), minutes = count(), firstMinute = min(minute), lastMinute = max(minute)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "releases-per-10s",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "releases-per-10s",
+        "query": "// Set startUtc to the moment the workflows were enabled (T0) so the \"since start\" columns measure the deadline.\nlet startTime = datetime({TimeRange:start});\nlet endTime = datetime({TimeRange:end});\nlet workflow = '{Workflow}';// Release size: items in each release, from the child runs started by each receiver run.\n// Process_batch posts the whole batch to process-batch-item, which splits it into one run per item.\n// Release size per 10 s = process-batch-item trigger rows, which carry no receiver name, so sizes are summed over both receivers.\nrequests\n| where timestamp between (startTime .. endTime)\n| where customDimensions.Category == 'Workflow.Operations.Actions'\n| extend wf = tostring(parse_json(tostring(customDimensions.resource)).workflowName), act = tostring(parse_json(tostring(customDimensions.resource)).actionName)\n| where act == 'Process_batch'\n| summarize releases = count(), ok = countif(success == true), callP50Ms = percentile(duration, 50), callP95Ms = percentile(duration, 95) by wf, bin10 = bin(timestamp, 10s)\n| order by bin10 asc, wf asc\n| join kind=leftouter (requests | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Triggers' | where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow | summarize itemsReleased = count() by bin10 = bin(timestamp, 10s)) on bin10\n| project-away bin101",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "timeline-per-10s",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "timeline-per-10s",
+        "query": "// Set startUtc to the moment the workflows were enabled (T0) so the \"since start\" columns measure the deadline.\nlet startTime = datetime({TimeRange:start});\nlet endTime = datetime({TimeRange:end});\nlet workflow = '{Workflow}';// Per 10 seconds: messages pushed into the batch (Send_to_batch), releases (Process_batch), messages\n// finished by the child (Process_order) and host instances. One row per bin and workflow role.\nlet acts = requests | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Actions' | extend wf = tostring(parse_json(tostring(customDimensions.resource)).workflowName), act = tostring(parse_json(tostring(customDimensions.resource)).actionName) | extend finishedAt = timestamp + totimespan(duration * 10000);\nlet pushed = acts | where act == 'Send_to_batch' | summarize pushed = count(), pushed1 = countif(wf == 'orders-ingress'), pushed2 = countif(wf == 'orders-ingress-2') by bin10 = bin(finishedAt, 10s);\nlet released = acts | where act == 'Process_batch' | summarize releases = count(), releases1 = countif(wf == 'orders-receiver'), releases2 = countif(wf == 'orders-receiver-2') by bin10 = bin(timestamp, 10s);\nlet processed = acts | where act == 'Process_order' and wf == workflow | summarize processed = count(), failed = countif(success == false) by bin10 = bin(finishedAt, 10s);\nlet inst = union requests, traces | where timestamp between (startTime .. endTime) | where cloud_RoleInstance != '' | summarize instances = dcount(cloud_RoleInstance) by bin10 = bin(timestamp, 10s);\ninst | join kind=fullouter pushed on bin10 | join kind=fullouter released on bin10 | join kind=fullouter processed on bin10\n| project bin10 = coalesce(bin10, bin101, bin102, bin103), instances, pushed, pushed1, pushed2, releases, releases1, releases2, processed, failed\n| order by bin10 asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    }
+  ],
+  "isLocked": false
+}

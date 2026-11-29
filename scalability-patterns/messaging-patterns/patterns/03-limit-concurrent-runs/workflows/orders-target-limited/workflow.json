@@ -1,0 +1,50 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "triggers": {
+      "When_messages_are_available_in_orders_target": {
+        "type": "ServiceProvider",
+        "inputs": {
+          "parameters": {
+            "queueName": "orders-target",
+            "isSessionsEnabled": false,
+            "maxMessageBatchSize": 50
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "serviceBus",
+            "operationId": "receiveQueueMessages",
+            "serviceProviderId": "/serviceProviders/serviceBus"
+          }
+        },
+        "splitOn": "@triggerOutputs()?['body']",
+        "runtimeConfiguration": {
+          "concurrency": {
+            "runs": 20,
+            "maximumWaitingRuns": 200
+          }
+        }
+      }
+    },
+    "actions": {
+      "Call_limited_target": {
+        "type": "Http",
+        "inputs": {
+          "method": "GET",
+          "uri": "@{appsetting('TARGET_URL')}/work?ms=@{triggerBody()?['contentData']?['ms']}&sent=@{encodeUriComponent(string(triggerBody()?['contentData']?['sentAtUtc']))}"
+        },
+        "retryPolicy": { "type": "none" },
+        "trackedProperties": {
+          "messageId": "@{triggerBody()?['messageId']}",
+          "enqueuedTimeUtc": "@{triggerBody()?['enqueuedTimeUtc']}",
+          "sentAtUtc": "@{triggerBody()?['contentData']?['sentAtUtc']}",
+          "ms": "@{triggerBody()?['contentData']?['ms']}",
+          "pattern": "limit-concurrent-runs-target"
+        },
+        "runAfter": {}
+      }
+    },
+    "outputs": {}
+  },
+  "kind": "Stateful"
+}
