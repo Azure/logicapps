@@ -16,6 +16,8 @@ defined only by the files in `patterns/<id>/`.
 | 5 Strict order | `05-strict-order-sessions` |
 | 6 Peek-lock and long-running work | `06-peek-lock-long-running` |
 
+For the trigger, settings, and actions each sample uses, see [Pattern implementations](IMPLEMENTATIONS.md).
+
 ## Layout
 
 | Path | Contents |
