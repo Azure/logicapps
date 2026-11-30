@@ -34,8 +34,9 @@ For the trigger, settings, and actions each sample uses, see [Pattern implementa
 - PowerShell 7, Azure CLI with the `load`, `logicapp` and `application-insights` extensions, Bicep.
 - `az login` to the target subscription. You need rights to create resource groups and role assignments.
 - Python 3 for charts and local sends. The scripts use `MSGPAT_PYTHON` if set, then the first
-  Python 3 on PATH. Install packages into the kit once:
-  `python -m pip install --upgrade --target .tools\pylib matplotlib azure-servicebus azure-identity`
+  Python 3 on PATH. Don't use the Python that ships with Azure CLI: it ignores `PYTHONPATH`, so it
+  can't load the kit packages. Install packages into the kit once:
+  `python -m pip install --upgrade --target .tools\pylib matplotlib numpy azure-servicebus azure-identity azure-storage-blob azure-cosmos`
 - .NET 8 SDK. `Deploy-Pattern.ps1` builds the custom code on first use with `dotnet build shared\customcode\OrderEnricher -c Release`,
   which copies the assemblies into `shared/logicapp/lib/custom/`.
 

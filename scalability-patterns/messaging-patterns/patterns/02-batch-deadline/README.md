@@ -7,10 +7,11 @@ must be processed within a deadline of 10 minutes. The sample uses the Logic App
 batch trigger (`Batch` / `SendToBatch`) and sizes each batch release so the receivers
 can reach the required rate, then shows whether the backlog reaches zero in time.
 
-**Result:** the deadline was missed. The queue emptied 21.3 minutes after the
-workflows started, and only 5,862 of the 100,000 orders were processed after 31 minutes.
-The bottleneck was the batch path, not Service Bus or the plan size. See
-[Results](#results) and [Why it missed](#why-it-missed).
+**Result:** the deadline was missed. In the latest run (wave 4) the queue emptied
+6.3 minutes after the workflows started, but only 27,240 of the 100,000 orders were
+processed by the 10-minute deadline. All orders finished after 20 minutes. The
+bottleneck was the batch path, not Service Bus. See [Results](#results) and
+[Why it missed](#why-it-missed).
 
 ## Flow
 

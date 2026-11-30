@@ -10,7 +10,7 @@
 
 .EXAMPLE
     ./Export-PlanMetrics.ps1 -RunFolder ../results/02-batch-steady-drain/run-20261126-015557 `
-        -ResourceGroup rg-msgpat-batch-steady-drain
+        -ResourceGroup rg-msgpat-02-batch-steady-drain
 #>
 [CmdletBinding()]
 param(

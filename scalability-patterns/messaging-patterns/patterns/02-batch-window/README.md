@@ -102,11 +102,11 @@ The script then deploys the workflows and writes the resource names to `results/
 
 ```powershell
 .\scripts\Deploy-Pattern.ps1     -Pattern 02-batch-window
-.\patterns\02-batch-window\tools\Reset-Queue.ps1                     # optional: empty the queue
+.\patterns\02-batch-window\tools\Reset-Queue.ps1 -Pattern 02-batch-window                     # optional: empty the queue
 .\scripts\Invoke-LoadTest.ps1    -Pattern 02-batch-window            # preload, then 36 min drain
 .\scripts\Export-Results.ps1     -Pattern 02-batch-window
-.\patterns\02-batch-window\tools\Run-Queries.ps1                     # batch-specific KQL -> custom\
-.\scripts\Export-PlanMetrics.ps1 -Pattern 02-batch-window            # CPU and memory
+.\patterns\02-batch-window\tools\Run-Queries.ps1 -Pattern 02-batch-window -RunId <runId> -StartUtc <start> -EndUtc <end>   # batch-specific KQL
+.\scripts\Export-PlanMetrics.ps1 -RunFolder results\02-batch-window\<runId> -ResourceGroup rg-msgpat-02-batch-window   # CPU and memory
 # Charts: patterns\02-batch-window\tools\New-BatchCharts.py <runFolder>
 .\scripts\Set-PatternScale.ps1   -Pattern 02-batch-window -Down
 ```
