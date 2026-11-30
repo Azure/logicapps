@@ -149,8 +149,12 @@ $workflowsDir = Join-Path $patternDir $workflowsFolder
 if (-not (Test-Path $workflowsDir)) {
     throw "Folder '$workflowsDir' does not exist. Use -Configuration to pick one of: $(@($params.configurations.Keys) -join ', ')."
 }
-Get-ChildItem $workflowsDir -Directory | ForEach-Object {
-    Copy-Item -Path $_.FullName -Destination (Join-Path $appDir $_.Name) -Recurse -Force
+$excluded = @($params.excludeWorkflows)
+Get-ChildItem $workflowsDir -Directory | Where-Object { $excluded -notcontains $_.Name } | ForEach-Object {
+    # A pattern workflow replaces a shared workflow of the same name.
+    $target = Join-Path $appDir $_.Name
+    if (Test-Path $target) { Remove-Item $target -Recurse -Force }
+    Copy-Item -Path $_.FullName -Destination $target -Recurse -Force
 }
 $patternArtifacts = Join-Path $patternDir 'Artifacts'
 if (Test-Path $patternArtifacts) { Copy-Item -Path $patternArtifacts -Destination $appDir -Recurse -Force }
@@ -188,5 +192,9 @@ if (Test-Path $zipFile) { Remove-Item $zipFile -Force }
 
 Write-Host "Zip deploying $zipFile to $($outputs.logicAppName)..."
 Invoke-Az logicapp deployment source config-zip -g $outputs.resourceGroup -n $outputs.logicAppName --src $zipFile -o none
+
+# A scaled-out app can keep running cached workflow definitions on some instances after a zip deploy.
+Write-Host "Restarting $($outputs.logicAppName) so every instance loads the new workflows..."
+Invoke-Az logicapp restart -g $outputs.resourceGroup -n $outputs.logicAppName -o none
 Write-Host 'Workflows deployed:'
 Get-ChildItem $appDir -Directory | Where-Object { Test-Path (Join-Path $_.FullName 'workflow.json') } | ForEach-Object { "  $($_.Name)" }

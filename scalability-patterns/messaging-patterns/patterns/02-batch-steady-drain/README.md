@@ -181,7 +181,7 @@ The script then deploys the workflows and writes the resource names to `results/
 .\scripts\Deploy-Pattern.ps1     -Pattern 02-batch-steady-drain
 .\scripts\Invoke-LoadTest.ps1    -Pattern 02-batch-steady-drain       # baseline, burst, quiet
 .\scripts\Export-Results.ps1     -Pattern 02-batch-steady-drain
-.\patterns\02-batch-steady-drain\tools\Run-Queries.ps1 -Pattern 02-batch-steady-drain   # custom KQL
+.\patterns\02-batch-steady-drain\tools\Run-Queries.ps1 -Pattern 02-batch-steady-drain -RunId <runId> -StartUtc <start> -EndUtc <end>   # custom KQL
 python .\patterns\02-batch-steady-drain\tools\New-DrainChart.py `
     results\02-batch-steady-drain\<runId> results\02-batch-steady-drain\<runId>\02-batch-steady-drain.png
 .\patterns\02-batch-steady-drain\tools\Reset-Queue.ps1 -Pattern 02-batch-steady-drain

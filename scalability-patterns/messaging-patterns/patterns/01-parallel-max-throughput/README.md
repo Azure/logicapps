@@ -69,6 +69,18 @@ For a short check, run
 `.\scripts\Invoke-LoadTest.ps1 -Pattern 01-parallel-max-throughput -DurationMinutes 5 -Users 5 -DrainMinutes 4`
 (50 msg/s).
 
+Between runs, reset the queue with
+`.\patterns\02-batch-window\tools\Reset-Queue.ps1 -Pattern 01-parallel-max-throughput` and wait
+for the earlier runs to finish. The trigger completes each message when it starts a run, so an
+empty queue does not mean the app is idle. Before the next run, check that finished
+`Process_order` requests a minute in Application Insights have dropped to near zero. In one
+validation run this took about 30 minutes after the queue reset.
+
+A deployment or app-setting change restarts the host. In one validation run, only one of the
+two always-ready instances processed work after such a restart, which cut throughput by
+about a third. Restart the app with `az webapp restart` and check that two
+`cloud_RoleInstance` values send telemetry before you start the load.
+
 ## Results
 
 See `results/01-parallel-max-throughput/<runId>/summary.json` and the PNG charts beside it
@@ -113,7 +125,11 @@ The app ran on about 80 instances and drained the backlog of about 1.16 million 
 #### Two trigger workflows
 
 `workflows/orders-max-throughput-v2-b` is an exact copy of `orders-max-throughput-v2` under a
-different name. Deploy both to read the same queue and call the same child workflow. The same
+different name. Both read the same queue and call the same child workflow. `excludeWorkflows`
+in `params.json` leaves the copy out of the deployment, so the default run uses one trigger. To
+run two triggers, remove `orders-max-throughput-v2-b` from `excludeWorkflows` and redeploy with
+`-SkipInfra`. The `FlowState` app setting does not stop a built-in Service Bus trigger, so use
+`excludeWorkflows` rather than disabling the workflow. The same
 environment then ran 200 msg/s warm-up, 2,000 msg/s for 15 minutes and 3,000 msg/s for
 10 minutes.
 

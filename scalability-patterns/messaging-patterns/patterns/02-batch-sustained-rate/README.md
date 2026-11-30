@@ -40,7 +40,9 @@ Send-Rate.py (1,000 or 2,000 msg/s) --> queue "orders"
        Process_batch: calls process-batch-item (DisableAsyncPattern, waits)
   -> process-batch-item (stateful)
        trigger: Request, splitOn items -> one run per message
-       Process_order: calls shared child "process-order" (tracked properties for latency)
+       Process_order: calls child "process-order" (tracked properties for latency)
+  -> process-order (stateless)
+       writes the order to Cosmos DB with its messageId, releaseId and receiver
 ```
 
 `Build-BatchApp.ps1` builds the pairs for each configuration.
@@ -299,24 +301,26 @@ python .\patterns\02-batch-sustained-rate\tools\New-ScaleoutCharts.py --export-a
 Install the tools in the kit [prerequisites](../../README.md#prerequisites) and sign in with `az login`. Then run from the kit root:
 
 ```powershell
-.\scripts\Deploy-Pattern.ps1 -Pattern 02-batch-sustained-rate
+.\scripts\Deploy-Pattern.ps1 -Pattern 02-batch-sustained-rate -Configuration a
 ```
 
 The script creates the resource group `rg-msgpat-02-batch-sustained-rate` in `westus3` and deploys [`infra/main.bicep`](../../infra/main.bicep) with the values in [`params.json`](params.json):
 
-- A Logic App Standard app on a `WS3` plan that scales to 100 instances, with the workflows in [`workflows`](workflows).
+- A Logic App Standard app on a `WS3` plan that scales to 100 instances, with the workflows in [`workflows-a`](workflows-a) or [`workflows-b`](workflows-b).
 - A Service Bus Premium namespace with the queues `orders`.
 - Application Insights, a storage account, a user-assigned managed identity with the roles the app needs, a Cosmos DB account and an Azure Load Testing resource.
 - The Application Insights workbook described in [Dashboard](#dashboard).
 
-The script then deploys the workflows and writes the resource names to `results/02-batch-sustained-rate/deployment.json`, which the other scripts read. Use `-SkipInfra` to deploy only the workflows, `-SkipCode` to deploy only the infrastructure, `-SkipDashboard` to skip the workbook and `-Location` to pick another region.
+The script then deploys the workflows, restarts the app so every instance loads them, and writes the resource names to `results/02-batch-sustained-rate/deployment.json`, which the other scripts read. Use `-SkipInfra` to deploy only the workflows, `-SkipCode` to deploy only the infrastructure, `-SkipDashboard` to skip the workbook and `-Location` to pick another region.
 
-The sample has two configurations. Pass `-Configuration a` for 4 pairs of up to 400 messages or `-Configuration b` for 10 pairs of up to 500 messages; see [Run](#run). The Service Bus Premium namespace runs 8 messaging units and bills by the hour, so clean up after the run.
+The sample has two configurations, and the script needs one of them. Pass `-Configuration a` for 4 pairs of up to 400 messages or `-Configuration b` for 10 pairs of up to 500 messages; see [Run](#run). The Service Bus Premium namespace runs 8 messaging units and bills by the hour, so clean up after the run.
 
 ## Run
 
+Before each run, wait until the previous run has finished: the `orders` queue is empty and Cosmos DB stops receiving writes. The tail can last more than 30 minutes. Runs that were queued before a redeploy finish on the workflows they started with, so an overlapping run mixes the two runs' results and the two workflow versions.
+
 Run from the kit root after the steps in [Deploy](#deploy). The values for `<ns>`, `<app>`,
-`<rg>`, and `<ai>` are in `results/02-batch-sustained-rate/deployment.json`.
+`<rg>`, and `<cosmos>` (the `cosmosEndpoint` field) are in `results/02-batch-sustained-rate/deployment.json`.
 
 ```powershell
 # 1. Deploy one configuration (a or b). Redeploy with -SkipInfra to switch:
@@ -325,8 +329,8 @@ Run from the kit root after the steps in [Deploy](#deploy). The values for `<ns>
 python .\patterns\02-batch-sustained-rate\tools\Send-Rate.py --namespace <ns>.servicebus.windows.net `
     --schedule warmup:2000:900,steady:2000:900 --pattern runa --log phases.json
 .\patterns\02-batch-sustained-rate\tools\Poll-Batch.ps1 -Rg <rg> -Ns <ns> -App <app> -Out poll.csv -Minutes 60
-# 3. Export the processed orders from App Insights, analyze and chart:
-python .\patterns\02-batch-sustained-rate\tools\Batch-Analyze.py export --endpoint <ai> --pattern runa `
+# 3. Export the processed orders from Cosmos DB, analyze and chart:
+python .\patterns\02-batch-sustained-rate\tools\Batch-Analyze.py export --endpoint <cosmos> --pattern runa `
     --since <start> --until <end> --csv export.csv
 python .\patterns\02-batch-sustained-rate\tools\Batch-Analyze.py analyze --csv export.csv --phases phases.json `
     --window steady --persec persec.csv --releasecsv releases.csv --out summary.json
@@ -349,8 +353,13 @@ The Python tools need Python 3 with the packages in the kit
 charts from the export; `Sustained-Charts.py` draws the round 2 charts and uses the sender log
 for the incoming rate.
 
-Stop the app before the next run and clear the batch store, so old messages do not mix in
-(see [Notes](#notes)).
+The kit has no command to clear the batch store. Give each run its own `--pattern` tag and
+time window: the export reads only orders with that tag sent in that window, so old messages
+do not mix into the results. Old messages still use capacity while they release, so wait until
+processed orders stop arriving before you start a run (see [Notes](#notes)).
+
+The round 1 results used 1,000 msg/s, 2 pairs of up to 200 messages (A), 8 pairs of up to 500
+(B) and 4 messaging units. The current `params.json` matches the high-scale round.
 
 ## Notes
 
@@ -364,7 +373,7 @@ Stop the app before the next run and clear the batch store, so old messages do n
 - **An empty Service Bus queue does not mean the work is done.** Millions of messages waited
   in the batch store while the queue was empty. Count processed orders in App Insights.
 - **Stopping the app keeps the batch store.** Remaining messages release again when the app
-  starts. Clear the batch store before a new run so old messages do not mix in.
+  starts. Use a new `--pattern` tag for each run so old messages do not mix into the results.
 - **Large releases can duplicate messages.** B had 0.9% duplicates in round 2 and 0.2% in
   round 1. Make the downstream idempotent.
 - **Size the downstream for the ceiling.** B's drain was limited by Cosmos DB throttling,

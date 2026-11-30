@@ -63,6 +63,10 @@ The script then deploys the workflows and writes the resource names to `results/
 .\patterns\01-parallel-drain-backlog\tools\Reset-Queue.ps1 -Pattern 01-parallel-drain-backlog
 ```
 
+Before you start the load, confirm that the trigger is taking messages: send a few
+messages and check that `Upsert_order` appears in App Insights. A cold or restarted app
+can leave the trigger idle for several minutes, which inflates the measured latency.
+
 The drain takes far longer than the 10 min `drainMinutes`. Wait until the last
 `Upsert_order` appears in App Insights, then export with an `-EndUtc` after it.
 `Run-Queries.ps1` runs the KQL files in `queries/` and writes JSON to

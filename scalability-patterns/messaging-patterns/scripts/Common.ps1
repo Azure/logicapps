@@ -54,7 +54,7 @@ function Get-Python {
     if ($env:MSGPAT_PYTHON) { $candidates += $env:MSGPAT_PYTHON }
     $candidates += (Get-Command python, python3, py -All -ErrorAction SilentlyContinue |
         Where-Object { $_.Source -notlike '*WindowsApps*' } | ForEach-Object Source)
-    $candidates += 'C:\Program Files\Microsoft SDKs\Azure\CLI2\python.exe'
+    # Don't fall back to the Azure CLI Python: it ignores PYTHONPATH, so it can't load .tools\pylib.
     # Packages installed with 'pip install --target .tools/pylib' are found without a virtual environment.
     $pylib = Join-Path $script:KitRoot '.tools\pylib'
     if ((Test-Path $pylib) -and ($env:PYTHONPATH -notlike "*$pylib*")) {
@@ -63,7 +63,7 @@ function Get-Python {
     foreach ($candidate in $candidates) {
         if ($candidate -and (Test-Path $candidate)) { return $candidate }
     }
-    throw 'No Python interpreter found. Set MSGPAT_PYTHON to python.exe.'
+    throw 'No Python 3 interpreter found. Install Python 3 or set MSGPAT_PYTHON to python.exe.'
 }
 
 function Invoke-AppInsightsQuery {

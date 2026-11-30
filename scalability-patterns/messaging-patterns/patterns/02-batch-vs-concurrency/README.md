@@ -83,7 +83,7 @@ $p = "02-batch-vs-concurrency"
 az webapp config appsettings set -g rg-msgpat-02-batch-vs-concurrency -n <app> `
     --settings Workflows.orders-concurrency.FlowState=Disabled
 # 3. Empty the queues, then load and export.
-.\patterns\02-batch-vs-concurrency\tools\Reset-Queue.ps1
+.\patterns\02-batch-vs-concurrency\tools\Reset-Queue.ps1 -Pattern 02-batch-vs-concurrency
 .\scripts\Invoke-LoadTest.ps1    -Pattern $p
 .\scripts\Export-Results.ps1     -Pattern $p
 .\scripts\Export-PlanMetrics.ps1 -RunFolder results\$p\<runId> -ResourceGroup rg-msgpat-$p
@@ -96,6 +96,10 @@ az webapp config appsettings set -g rg-msgpat-02-batch-vs-concurrency -n <app> `
 
 `Reset-Queue.ps1` deletes and recreates every queue in `params.json`. Run it before each run,
 because a backlog that does not drain carries into the next one.
+
+Changing an app setting restarts the host. Before you start the load, send a few messages and
+check that the chosen design starts runs. In one test the host took 26 minutes to start again, and
+messages waited on the queue the whole time.
 
 ## Results
 

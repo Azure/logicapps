@@ -15,6 +15,10 @@
     }
   ],
   "topics": [],
+  "excludeWorkflows": [
+    "orders-max-throughput-v2-b",
+    "orders-max-throughput-peeklock"
+  ],
   "extraAppSettings": {},
   "hostSettings": {},
   "loadTest": {

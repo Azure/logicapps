@@ -110,7 +110,7 @@ The script then deploys the workflows and writes the resource names to `results/
 .\scripts\Deploy-Pattern.ps1   -Pattern 02-batch-fixed-rate
 .\scripts\Invoke-LoadTest.ps1  -Pattern 02-batch-fixed-rate
 .\scripts\Export-Results.ps1   -Pattern 02-batch-fixed-rate
-.\scripts\Export-PlanMetrics.ps1 -Pattern 02-batch-fixed-rate
+.\scripts\Export-PlanMetrics.ps1 -RunFolder results\02-batch-fixed-rate\<runId> -ResourceGroup rg-msgpat-02-batch-fixed-rate
 .\patterns\02-batch-fixed-rate\tools\Run-Queries.ps1 -Pattern 02-batch-fixed-rate -RunId <runId> -StartUtc <start> -EndUtc <end>
 python .\patterns\02-batch-fixed-rate\tools\New-FixedRateCharts.py results\02-batch-fixed-rate\<runId> 50
 .\scripts\Set-PatternScale.ps1 -Pattern 02-batch-fixed-rate -Down
