@@ -1,0 +1,144 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "title",
+      "content": {
+        "json": "## 02-batch-window\n\nSet the time range to cover the test run. The workflow parameter sets the workflow that some queries measure."
+      }
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d01",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 3600000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 1800000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d02",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workflow",
+            "type": 1,
+            "isRequired": true,
+            "value": "process-batch-item"
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "name": "batch-timeline",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "batch-timeline",
+        "query": "let startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Per minute: messages added to the batch (orders-ingress runs), messages released, releases,\r\n// messages processed (process-order runs), host instances and send-to-finish latency.\r\nlet runEnds = traces\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd'\r\n| extend wf = tostring(parse_json(tostring(customDimensions.resource)).workflowName);\r\nlet batched = runEnds | where wf == 'orders-ingress' | summarize batched = count() by minute = bin(timestamp, 1m);\r\nlet processed = runEnds | where wf == 'process-order' | summarize processed = count() by minute = bin(timestamp, 1m);\r\nlet released = traces\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.EventName == 'WorkflowBatchMessageRelease'\r\n| extend runId = tostring(parse_json(tostring(customDimensions.resource)).runId)\r\n| summarize size = count(), at = min(timestamp) by runId\r\n| summarize released = sum(size), releases = count() by minute = bin(at, 1m);\r\nlet latency = requests\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Actions'\r\n| where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow\r\n| extend tp = parse_json(tostring(customDimensions.trackedProperties))\r\n| where isnotempty(tp.sentAtUtc)\r\n| extend finishedAt = timestamp + totimespan(duration * 10000)\r\n| extend e2eSeconds = datetime_diff('millisecond', finishedAt, todatetime(tp.sentAtUtc)) / 1000.0\r\n| summarize e2eP50 = percentile(e2eSeconds, 50), e2eP95 = percentile(e2eSeconds, 95) by minute = bin(finishedAt, 1m);\r\nlet inst = union requests, traces\r\n| where timestamp between (startTime .. endTime)\r\n| where cloud_RoleInstance != ''\r\n| summarize instances = dcount(cloud_RoleInstance) by minute = bin(timestamp, 1m);\r\nrange minute from bin(startTime, 1m) to bin(endTime, 1m) step 1m\r\n| join kind=leftouter batched on minute\r\n| join kind=leftouter released on minute\r\n| join kind=leftouter processed on minute\r\n| join kind=leftouter latency on minute\r\n| join kind=leftouter inst on minute\r\n| project minute, batched = coalesce(batched, 0), released = coalesce(released, 0), releases = coalesce(releases, 0),\r\n    processed = coalesce(processed, 0), instances = coalesce(instances, 0), e2eP50, e2eP95\r\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    },
+    {
+      "type": 3,
+      "name": "completion-time",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "completion-time",
+        "query": "let startTime = datetime({TimeRange:start});\nlet endTime = datetime({TimeRange:end});\nlet workflow = '{Workflow}';\n// Completion of the backlog: first producer send to the last finished item run, with end-to-end\n// latency (send to finish) and queue-to-finish latency (enqueue to finish) percentiles.\nrequests\n| where timestamp between (startTime .. endTime)\n| where customDimensions.Category == 'Workflow.Operations.Actions'\n| extend tp = parse_json(tostring(customDimensions.trackedProperties))\n| where isnotempty(tp.sentAtUtc)\n| where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow\n| extend messageId = tostring(tp.messageId), sentAt = todatetime(tp.sentAtUtc), enqueuedAt = todatetime(tp.enqueuedTimeUtc)\n| extend finishedAt = timestamp + totimespan(duration * 10000)\n| summarize finishedAt = max(finishedAt), sentAt = min(sentAt), enqueuedAt = min(enqueuedAt) by messageId\n| extend e2eMs = datetime_diff('millisecond', finishedAt, sentAt)\n| summarize messages = count(), firstSent = min(sentAt), lastSent = max(sentAt), firstFinished = min(finishedAt), lastFinished = max(finishedAt),\n    e2eP50 = percentile(e2eMs, 50), e2eP95 = percentile(e2eMs, 95), e2eMax = max(e2eMs)\n| extend completionMinutes = round(datetime_diff('second', lastFinished, firstSent) / 60.0, 2),\n    processingMinutes = round(datetime_diff('second', lastFinished, firstFinished) / 60.0, 2)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "instance-minutes",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "instance-minutes",
+        "query": "let startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nlet workflow = '{Workflow}';\r\n// Instance-minutes: the sum over minutes of distinct host instances that sent telemetry.\r\n// It approximates billed WS1 instance time for the window; idle prewarmed instances count too.\r\nunion requests, traces\r\n| where timestamp between (startTime .. endTime)\r\n| where cloud_RoleInstance != ''\r\n| summarize instances = dcount(cloud_RoleInstance) by minute = bin(timestamp, 1m)\r\n| summarize instanceMinutes = sum(instances), peakInstances = max(instances), minutes = count(), firstMinute = min(minute), lastMinute = max(minute)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "processing-rate",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "processing-rate",
+        "query": "let startTime = datetime({TimeRange:start});\nlet endTime = datetime({TimeRange:end});\nlet workflow = '{Workflow}';\n// Item runs finished per minute (messages per second), then flatness over the steady minutes:\n// mean, standard deviation and coefficient of variation (stdev / mean).\nlet perMinute = traces\n| where timestamp between (startTime .. endTime)\n| where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd'\n| where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow\n| summarize runs = count() by minute = bin(timestamp, 1m);\nlet bounds = perMinute | summarize startMinute = min(minute), endMinute = max(minute);\nperMinute\n| extend k = 1 | join kind=inner (bounds | extend k = 1) on k\n| where minute > startMinute and minute < endMinute\n| summarize steadyMinutes = count(), totalRuns = sum(runs), meanPerMinute = round(avg(runs), 1), stdevPerMinute = round(stdev(runs), 1),\n    minPerMinute = min(runs), maxPerMinute = max(runs)\n| extend meanPerSecond = round(meanPerMinute / 60.0, 2), cv = round(stdevPerMinute / meanPerMinute, 3)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "release-size",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "release-size",
+        "query": "let startTime = datetime({TimeRange:start});\nlet endTime = datetime({TimeRange:end});\nlet workflow = '{Workflow}';\n// Batch releases per minute. The runtime logs one WorkflowBatchMessageRelease event per released\n// message, so group the events by the orders-receiver run ID to get one row per release.\n// The configured cap is recurrence.messageCountLimit = 17.\ntraces\n| where timestamp between (startTime .. endTime)\n| where customDimensions.EventName == 'WorkflowBatchMessageRelease'\n| extend runId = tostring(parse_json(tostring(customDimensions.resource)).runId)\n| summarize releaseSize = count(), releasedAt = min(timestamp) by runId\n| summarize releases = count(), items = sum(releaseSize), avgSize = round(avg(releaseSize), 2), minSize = min(releaseSize), maxSize = max(releaseSize)\n    by minute = bin(releasedAt, 1m)\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "timeline-per-minute",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "timeline-per-minute",
+        "query": "let startTime = datetime({TimeRange:start});\nlet endTime = datetime({TimeRange:end});\nlet workflow = '{Workflow}';\n// Per minute: item runs finished, batch releases and host instances, for a side-by-side timeline.\nlet runs = traces | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd' | where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == workflow | summarize processed = count() by minute = bin(timestamp, 1m);\nlet rel = traces | where timestamp between (startTime .. endTime) | where customDimensions.Category == 'Workflow.Operations.Runs' and customDimensions.EventName == 'WorkflowRunEnd' | where tostring(parse_json(tostring(customDimensions.resource)).workflowName) == 'orders-receiver' | summarize releases = count() by minute = bin(timestamp, 1m);\nlet inst = union requests, traces | where timestamp between (startTime .. endTime) | where cloud_RoleInstance != '' | summarize instances = dcount(cloud_RoleInstance) by minute = bin(timestamp, 1m);\ninst | join kind=fullouter runs on minute | join kind=fullouter rel on minute\n| project minute = coalesce(minute, minute1, minute2), instances, processed, releases\n| order by minute asc",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "linechart"
+      }
+    }
+  ],
+  "isLocked": false
+}

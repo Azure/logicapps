@@ -1,0 +1,116 @@
+{
+  "version": "Notebook/1.0",
+  "items": [
+    {
+      "type": 1,
+      "name": "title",
+      "content": {
+        "json": "## 04-large-messages-claim-check\n\nSet the time range to cover the test run. The workflow parameter sets the workflow that some queries measure."
+      }
+    },
+    {
+      "type": 9,
+      "name": "parameters",
+      "content": {
+        "version": "KqlParameterItem/1.0",
+        "parameters": [
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d01",
+            "version": "KqlParameterItem/1.0",
+            "name": "TimeRange",
+            "type": 4,
+            "isRequired": true,
+            "value": {
+              "durationMs": 3600000
+            },
+            "typeSettings": {
+              "selectableValues": [
+                {
+                  "durationMs": 1800000
+                },
+                {
+                  "durationMs": 3600000
+                },
+                {
+                  "durationMs": 14400000
+                },
+                {
+                  "durationMs": 43200000
+                },
+                {
+                  "durationMs": 86400000
+                }
+              ],
+              "allowCustom": true
+            }
+          },
+          {
+            "id": "d0c6a6d4-6f3e-4b8f-9d0a-6a1e2b3c4d02",
+            "version": "KqlParameterItem/1.0",
+            "name": "Workflow",
+            "type": 1,
+            "isRequired": true,
+            "value": "orders-claim-check"
+          }
+        ]
+      }
+    },
+    {
+      "type": 3,
+      "name": "actions-by-workflow",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "actions-by-workflow",
+        "query": "// Action duration percentiles per workflow and action, including the child workflow.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nrequests\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Actions'\r\n| extend wf = tostring(parse_json(tostring(customDimensions.resource)).workflowName), action = tostring(parse_json(tostring(customDimensions.resource)).actionName)\r\n| summarize n = count(), failed = countif(success == false), p50 = percentile(duration, 50), p95 = percentile(duration, 95) by wf, action",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "host-restarts",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "host-restarts",
+        "query": "// Host starts and instance count per 10 minutes. A host start after the first one is a restart.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nunion traces, requests\r\n| where timestamp between (startTime .. endTime)\r\n| summarize instances = dcount(cloud_RoleInstance), hostStarts = countif(message startswith 'Host started' or message has 'Job host started') by bin(timestamp, 10m)",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "runs-by-workflow",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "runs-by-workflow",
+        "query": "// Run starts and ends per workflow and status for the run window (all workflows, including the process-order child).\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\ntraces\r\n| where timestamp between (startTime .. endTime)\r\n| where customDimensions.Category == 'Workflow.Operations.Runs'\r\n| extend ev = tostring(customDimensions.EventName), wf = tostring(parse_json(tostring(customDimensions.resource)).workflowName), status = tostring(parse_json(tostring(customDimensions.prop__properties)).status), durationMs = todouble(customDimensions.prop__durationInMilliseconds)\r\n| summarize n = count(), p50 = percentile(durationMs, 50), p95 = percentile(durationMs, 95), firstAt = min(timestamp), lastAt = max(timestamp) by ev, wf, status",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    },
+    {
+      "type": 3,
+      "name": "size-memory-errors",
+      "content": {
+        "version": "KqlItem/1.0",
+        "title": "size-memory-errors",
+        "query": "// Exceptions and error traces that mention size or memory limits.\r\nlet startTime = datetime({TimeRange:start});\r\nlet endTime = datetime({TimeRange:end});\r\nunion exceptions, traces\r\n| where timestamp between (startTime .. endTime)\r\n| where severityLevel >= 3 or itemType == 'exception'\r\n| extend text = strcat(tostring(type), ' ', tostring(outerMessage), ' ', message)\r\n| summarize n = count(), sample = take_any(substring(text, 0, 200)) by sizeOrMemory = text has_any ('SizeExceeded', 'OutOfMemory', 'too large', 'MessageSizeExceeded', 'QuotaExceeded', 'JobSizeExceeded'), itemType",
+        "size": 0,
+        "queryType": 0,
+        "resourceType": "microsoft.insights/components",
+        "timeContextFromParameter": "TimeRange",
+        "visualization": "table"
+      }
+    }
+  ],
+  "isLocked": false
+}

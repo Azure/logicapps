@@ -1,0 +1,504 @@
+{
+  "definition": {
+    "$schema": "https://schema.management.azure.com/providers/Microsoft.Logic/schemas/2016-06-01/workflowdefinition.json#",
+    "contentVersion": "1.0.0.0",
+    "triggers": {
+      "When_a_message_is_available_in_orders_lock_stateful_peek_lock": {
+        "type": "ServiceProvider",
+        "inputs": {
+          "parameters": {
+            "queueName": "orders-lock-stateful",
+            "isSessionsEnabled": false,
+            "maxMessageBatchSize": 20
+          },
+          "serviceProviderConfiguration": {
+            "connectionName": "serviceBus",
+            "operationId": "peekLockQueueMessages",
+            "serviceProviderId": "/serviceProviders/serviceBus"
+          }
+        },
+        "splitOn": "@triggerOutputs()?['body']"
+      }
+    },
+    "actions": {
+      "Initialize_processing_status": {
+        "type": "InitializeVariable",
+        "inputs": {
+          "variables": [
+            {
+              "name": "processingStatus",
+              "type": "string",
+              "value": "Running"
+            },
+            {
+              "name": "lockHeld",
+              "type": "boolean",
+              "value": true
+            },
+            {
+              "name": "workStatus",
+              "type": "string",
+              "value": ""
+            },
+            {
+              "name": "workOutcome",
+              "type": "string",
+              "value": "Pending"
+            }
+          ]
+        },
+        "runAfter": {}
+      },
+      "Process_message": {
+        "type": "Scope",
+        "actions": {
+          "Claim_work": {
+            "type": "ServiceProvider",
+            "description": "Create the work record keyed by MessageId. A create (not an upsert) fails with 409 Conflict when another run already claimed this message.",
+            "inputs": {
+              "parameters": {
+                "databaseId": "msgpat",
+                "containerId": "items",
+                "item": {
+                  "id": "@{triggerBody()?['messageId']}",
+                  "pk": "@{concat('work-', triggerBody()?['messageId'])}",
+                  "status": "Started",
+                  "runId": "@{workflow()?['run']?['name']}",
+                  "deliveryCount": "@{triggerBody()?['deliveryCount']}",
+                  "claimedAtUtc": "@{utcNow()}",
+                  "testForceLockLoss": "@{equals(triggerBody()?['contentData']?['testForceLockLoss'], true)}"
+                },
+                "partitionKey": "@{concat('work-', triggerBody()?['messageId'])}",
+                "isUpsert": false
+              },
+              "serviceProviderConfiguration": {
+                "connectionName": "cosmos",
+                "operationId": "CreateOrUpdateDocument",
+                "serviceProviderId": "/serviceProviders/AzureCosmosDB"
+              },
+              "retryPolicy": {
+                "type": "none"
+              }
+            },
+            "runAfter": {},
+            "trackedProperties": {
+              "messageId": "@{action()?['inputs']?['parameters']?['item']?['id']}",
+              "deliveryCount": "@{action()?['inputs']?['parameters']?['item']?['deliveryCount']}",
+              "testForceLockLoss": "@{action()?['inputs']?['parameters']?['item']?['testForceLockLoss']}",
+              "pattern": "7-long-running-work"
+            }
+          },
+          "If_work_claimed": {
+            "type": "If",
+            "description": "The run that claimed the record does the work. A run that finds an existing record waits for the owner instead of repeating the business effect.",
+            "expression": {
+              "and": [
+                {
+                  "equals": [
+                    "@actions('Claim_work')?['status']",
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            "actions": {
+              "Slow_call_1": {
+                "type": "Http",
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@appsetting('SlowDownstreamUrl')",
+                  "body": {
+                    "seconds": 40
+                  }
+                },
+                "runAfter": {}
+              },
+              "Slow_call_2": {
+                "type": "Http",
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@appsetting('SlowDownstreamUrl')",
+                  "body": {
+                    "seconds": 40
+                  }
+                },
+                "runAfter": {
+                  "Slow_call_1": [
+                    "Succeeded"
+                  ]
+                }
+              },
+              "Slow_call_3": {
+                "type": "Http",
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@appsetting('SlowDownstreamUrl')",
+                  "body": {
+                    "seconds": 40
+                  }
+                },
+                "runAfter": {
+                  "Slow_call_2": [
+                    "Succeeded"
+                  ]
+                }
+              },
+              "Slow_call_4": {
+                "type": "Http",
+                "inputs": {
+                  "method": "POST",
+                  "uri": "@appsetting('SlowDownstreamUrl')",
+                  "body": {
+                    "seconds": 40
+                  }
+                },
+                "runAfter": {
+                  "Slow_call_3": [
+                    "Succeeded"
+                  ]
+                }
+              },
+              "Process_order": {
+                "type": "Workflow",
+                "inputs": {
+                  "host": {
+                    "workflow": {
+                      "id": "process-order"
+                    }
+                  },
+                  "body": {
+                    "messageId": "@{triggerBody()?['messageId']}",
+                    "pattern": "06-peek-lock-long-running",
+                    "deliveryCount": "@{triggerBody()?['deliveryCount']}",
+                    "enqueuedTimeUtc": "@{triggerBody()?['enqueuedTimeUtc']}",
+                    "order": "@triggerBody()?['contentData']"
+                  }
+                },
+                "trackedProperties": {
+                  "messageId": "@{action()?['inputs']?['body']?['messageId']}",
+                  "sentAtUtc": "@{action()?['inputs']?['body']?['order']?['sentAtUtc']}",
+                  "enqueuedTimeUtc": "@{action()?['inputs']?['body']?['enqueuedTimeUtc']}",
+                  "deliveryCount": "@{action()?['inputs']?['body']?['deliveryCount']}",
+                  "pattern": "06-peek-lock-long-running"
+                },
+                "runAfter": {
+                  "Slow_call_4": [
+                    "Succeeded"
+                  ]
+                }
+              },
+              "Mark_work_done": {
+                "type": "ServiceProvider",
+                "inputs": {
+                  "parameters": {
+                    "databaseId": "msgpat",
+                    "containerId": "items",
+                    "item": {
+                      "id": "@{triggerBody()?['messageId']}",
+                      "pk": "@{concat('work-', triggerBody()?['messageId'])}",
+                      "status": "Done",
+                      "runId": "@{workflow()?['run']?['name']}",
+                      "deliveryCount": "@{triggerBody()?['deliveryCount']}",
+                      "doneAtUtc": "@{utcNow()}"
+                    },
+                    "partitionKey": "@{concat('work-', triggerBody()?['messageId'])}",
+                    "isUpsert": true
+                  },
+                  "serviceProviderConfiguration": {
+                    "connectionName": "cosmos",
+                    "operationId": "CreateOrUpdateDocument",
+                    "serviceProviderId": "/serviceProviders/AzureCosmosDB"
+                  }
+                },
+                "runAfter": {
+                  "Process_order": [
+                    "Succeeded"
+                  ]
+                }
+              },
+              "Set_outcome_done": {
+                "type": "SetVariable",
+                "inputs": {
+                  "name": "workOutcome",
+                  "value": "Done"
+                },
+                "runAfter": {
+                  "Mark_work_done": [
+                    "Succeeded"
+                  ]
+                }
+              }
+            },
+            "else": {
+              "actions": {
+                "Wait_for_owner": {
+                  "type": "Until",
+                  "expression": "@or(equals(variables('workStatus'), 'Done'), equals(variables('workStatus'), 'Missing'))",
+                  "limit": {
+                    "count": 40,
+                    "timeout": "PT15M"
+                  },
+                  "actions": {
+                    "Wait_before_read": {
+                      "type": "Wait",
+                      "inputs": {
+                        "interval": {
+                          "count": 15,
+                          "unit": "Second"
+                        }
+                      },
+                      "runAfter": {}
+                    },
+                    "Read_work_record": {
+                      "type": "ServiceProvider",
+                      "inputs": {
+                        "parameters": {
+                          "databaseId": "msgpat",
+                          "containerId": "items",
+                          "itemId": "@{triggerBody()?['messageId']}",
+                          "partitionKey": "@{concat('work-', triggerBody()?['messageId'])}"
+                        },
+                        "serviceProviderConfiguration": {
+                          "connectionName": "cosmos",
+                          "operationId": "ReadDocument",
+                          "serviceProviderId": "/serviceProviders/AzureCosmosDB"
+                        }
+                      },
+                      "runAfter": {
+                        "Wait_before_read": [
+                          "Succeeded"
+                        ]
+                      }
+                    },
+                    "Set_work_status": {
+                      "type": "SetVariable",
+                      "inputs": {
+                        "name": "workStatus",
+                        "value": "@{if(equals(actions('Read_work_record')?['status'], 'Succeeded'), coalesce(body('Read_work_record')?['content']?['status'], body('Read_work_record')?['status']), 'Missing')}"
+                      },
+                      "runAfter": {
+                        "Read_work_record": [
+                          "Succeeded",
+                          "Failed",
+                          "TimedOut"
+                        ]
+                      }
+                    }
+                  },
+                  "runAfter": {}
+                },
+                "Check_owner_finished": {
+                  "type": "If",
+                  "expression": {
+                    "and": [
+                      {
+                        "equals": [
+                          "@variables('workStatus')",
+                          "Done"
+                        ]
+                      }
+                    ]
+                  },
+                  "actions": {
+                    "Skip_duplicate_work": {
+                      "type": "SetVariable",
+                      "inputs": {
+                        "name": "workOutcome",
+                        "value": "DuplicateSkipped"
+                      },
+                      "runAfter": {}
+                    }
+                  },
+                  "else": {
+                    "actions": {
+                      "Owner_not_finished": {
+                        "type": "SetVariable",
+                        "inputs": {
+                          "name": "workOutcome",
+                          "value": "@{concat('OwnerNotFinished-', variables('workStatus'))}"
+                        },
+                        "runAfter": {}
+                      }
+                    }
+                  },
+                  "runAfter": {
+                    "Wait_for_owner": [
+                      "Succeeded",
+                      "Failed",
+                      "TimedOut"
+                    ]
+                  }
+                }
+              }
+            },
+            "runAfter": {
+              "Claim_work": [
+                "Succeeded",
+                "Failed",
+                "TimedOut"
+              ]
+            }
+          }
+        },
+        "runAfter": {
+          "Initialize_processing_status": [
+            "Succeeded"
+          ]
+        }
+      },
+      "Set_processing_status": {
+        "type": "SetVariable",
+        "inputs": {
+          "name": "processingStatus",
+          "value": "@{if(and(equals(actions('Process_message')?['status'], 'Succeeded'), or(equals(variables('workOutcome'), 'Done'), equals(variables('workOutcome'), 'DuplicateSkipped'))), 'Succeeded', 'Failed')}"
+        },
+        "runAfter": {
+          "Process_message": [
+            "Succeeded",
+            "Failed",
+            "TimedOut",
+            "Skipped"
+          ]
+        }
+      },
+      "Keep_lock_alive": {
+        "type": "Until",
+        "expression": "@or(not(equals(variables('processingStatus'), 'Running')), not(variables('lockHeld')))",
+        "limit": {
+          "count": 120,
+          "timeout": "PT1H"
+        },
+        "actions": {
+          "Wait_half_the_lock": {
+            "type": "Wait",
+            "inputs": {
+              "interval": {
+                "count": 30,
+                "unit": "Second"
+              }
+            },
+            "runAfter": {}
+          },
+          "Renew_lock": {
+            "type": "ServiceProvider",
+            "inputs": {
+              "parameters": {
+                "messageId": "@{if(and(equals(triggerBody()?['contentData']?['testForceLockLoss'], true), equals(string(triggerBody()?['deliveryCount']), '1')), guid(), triggerBody()?['messageId'])}",
+                "lockToken": "@triggerBody()?['lockToken']"
+              },
+              "serviceProviderConfiguration": {
+                "connectionName": "serviceBus",
+                "operationId": "renewLockMessage",
+                "serviceProviderId": "/serviceProviders/serviceBus"
+              }
+            },
+            "runAfter": {
+              "Wait_half_the_lock": [
+                "Succeeded"
+              ]
+            },
+            "description": "TEST HOOK: when a message carries testForceLockLoss=true, the first delivery renews a message ID that doesn't exist, so Renew lock fails and the run loses its lock. Remove the if() and use triggerBody()?['messageId'] in production."
+          },
+          "Mark_lock_lost": {
+            "type": "SetVariable",
+            "inputs": {
+              "name": "lockHeld",
+              "value": false
+            },
+            "runAfter": {
+              "Renew_lock": [
+                "Failed",
+                "TimedOut"
+              ]
+            }
+          }
+        },
+        "runAfter": {
+          "Initialize_processing_status": [
+            "Succeeded"
+          ]
+        }
+      },
+      "Settle_message": {
+        "type": "If",
+        "expression": {
+          "and": [
+            {
+              "equals": [
+                "@variables('lockHeld')",
+                true
+              ]
+            }
+          ]
+        },
+        "actions": {
+          "Complete_or_abandon": {
+            "type": "If",
+            "expression": {
+              "and": [
+                {
+                  "equals": [
+                    "@variables('processingStatus')",
+                    "Succeeded"
+                  ]
+                }
+              ]
+            },
+            "actions": {
+              "Complete_message": {
+                "type": "ServiceProvider",
+                "inputs": {
+                  "parameters": {
+                    "messageId": "@triggerBody()?['messageId']",
+                    "lockToken": "@triggerBody()?['lockToken']"
+                  },
+                  "serviceProviderConfiguration": {
+                    "connectionName": "serviceBus",
+                    "operationId": "completeMessage",
+                    "serviceProviderId": "/serviceProviders/serviceBus"
+                  }
+                },
+                "runAfter": {}
+              }
+            },
+            "else": {
+              "actions": {
+                "Abandon_message": {
+                  "type": "ServiceProvider",
+                  "inputs": {
+                    "parameters": {
+                      "messageId": "@triggerBody()?['messageId']",
+                      "lockToken": "@triggerBody()?['lockToken']"
+                    },
+                    "serviceProviderConfiguration": {
+                      "connectionName": "serviceBus",
+                      "operationId": "abandonMessage",
+                      "serviceProviderId": "/serviceProviders/serviceBus"
+                    }
+                  },
+                  "runAfter": {}
+                }
+              }
+            },
+            "runAfter": {}
+          }
+        },
+        "else": {
+          "actions": {}
+        },
+        "runAfter": {
+          "Keep_lock_alive": [
+            "Succeeded",
+            "Failed",
+            "TimedOut"
+          ],
+          "Set_processing_status": [
+            "Succeeded"
+          ]
+        }
+      }
+    },
+    "outputs": {}
+  },
+  "kind": "Stateful"
+}
