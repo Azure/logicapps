@@ -13,12 +13,15 @@ The recommended design is `workflows\orders-strict-order-session`. It uses the s
 **On new messages from queue session** (`onNewMessagesFromQueueSession`), a sequential For each,
 and the session actions to complete each message, abandon a failed one and close the session.
 
-The session actions must run on the instance that holds the session. The app routes them there
-over its private ports, so the app needs VNet integration and `vnetPrivatePortsCount` set to 2 or
-more. Without them, the actions fail with HTTP 400 `VNetPrivatePortsNotConfigured`.
+The session actions must run on the instance that holds the session. In a stateful workflow, the
+app routes them there over its private ports, so the app needs VNet integration and
+`vnetPrivatePortsCount` set to 2 or more. Without them, the actions fail with HTTP 400
+`VNetPrivatePortsNotConfigured`, even on one instance. A stateless workflow runs its actions on the
+instance that received the trigger, so it doesn't need VNet integration for these actions. The
+recommended workflow is stateless; the test app had VNet integration anyway.
 
-`reference\orders-strict-order-fn` is the alternative that the first two runs measured, before the
-test app had VNet integration. It uses the **When messages are available in a queue**
+`reference\orders-strict-order-fn` is the alternative for a stateful workflow without VNet
+integration. The first two runs measured it, before the test app had VNet integration. It uses the **When messages are available in a queue**
 (`receiveQueueMessages`) trigger on the session queue. That trigger settles each batch itself, so
 the workflow has no settle or close actions.
 
@@ -55,7 +58,7 @@ Session ownership and a sequential For each don't do this by themselves.
 |---|---|
 | Plan | WS1, `minimumElasticInstanceCount` 1, `maximumElasticWorkerCount` 20 (`params.json`) |
 | Runtime scale monitoring | On (`functionsRuntimeScaleMonitoringEnabled` in `params.json`) |
-| VNet integration | Subnet delegated to `Microsoft.Web/serverFarms`, `vnetPrivatePortsCount` 2. Set by hand; see Run. |
+| VNet integration | Subnet delegated to `Microsoft.Web/serverFarms`, `vnetPrivatePortsCount` 2. Set by hand; see Run. Required only for stateful workflows that use the session actions. |
 | App setting | `Microsoft.Azure.Workflows.ServiceProviders.ServiceBus.MessageReceiverPoolSizePerProcessorCount` = 1024 |
 | Queue `orders` | sessions on, lock 1 min, max delivery 5, 5 GB |
 | Trigger | `onNewMessagesFromQueueSession`, recurrence 1 s, `maxMessages` 50 |
@@ -85,7 +88,8 @@ The script then deploys the workflows and writes the resource names to `results/
 
 ## Run
 
-`main.bicep` doesn't create a VNet, so add one after the first deploy:
+`main.bicep` doesn't create a VNet. To match the test setup, or to run the session actions in a
+stateful workflow, add one after the first deploy:
 
 ```powershell
 .\scripts\Deploy-Pattern.ps1 -Pattern 05-strict-order-sessions
@@ -297,8 +301,8 @@ The definition is in [`dashboard/workbook.json`](dashboard/workbook.json). After
 - Keep `maxMessageBatchSize` at 100 or less in a stateless workflow. A stateless For each
   allows 100 items by default; a larger batch fails the run and dead-letters the messages
   (see 6b).
-- `workflows\orders-strict-order-session` needs VNet integration and private ports. See
-  [Which workflow to use](#which-workflow-to-use).
+- If you make `workflows\orders-strict-order-session` stateful, it needs VNet integration and
+  private ports. See [Which workflow to use](#which-workflow-to-use).
 
 ## Clean up
 
