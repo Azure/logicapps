@@ -20,10 +20,11 @@ app routes them there over its private ports, so the app needs VNet integration 
 instance that received the trigger, so it doesn't need VNet integration for these actions. The
 recommended workflow is stateless; the test app had VNet integration anyway.
 
-`reference\orders-strict-order-fn` is the alternative for a stateful workflow without VNet
+`reference\orders-strict-order-fn` is a stateless workflow measured on an app without VNet
 integration. The first two runs measured it, before the test app had VNet integration. It uses the **When messages are available in a queue**
-(`receiveQueueMessages`) trigger on the session queue. That trigger settles each batch itself, so
-the workflow has no settle or close actions.
+(`receiveQueueMessages`) trigger on the session queue and processes each batch in sequence. The
+trigger settles each batch after the run finishes, so the workflow has no settle or close actions.
+This test doesn't show that a stateful workflow keeps strict order with this trigger.
 
 ## Flow
 
@@ -203,10 +204,10 @@ busy-key messages took 350 to 420 seconds:
 
 ### Receive-trigger alternative
 
-These runs measured `reference\orders-strict-order-fn`, not the session trigger design. The test
-app had no VNet integration, so the workflow used **When messages are available in a queue**
-(`receiveQueueMessages`) on the session-enabled queue. That trigger settles the batch itself, so
-the workflow had no settle or close actions.
+These runs measured `reference\orders-strict-order-fn`, a stateless workflow, not the session
+trigger design. The test app had no VNet integration, so the workflow used **When messages are
+available in a queue** (`receiveQueueMessages`) on the session-enabled queue. That trigger settles
+the batch after the run finishes, so the workflow had no settle or close actions.
 
 **Workload and goal:** Azure Load Testing (Locust, 20 users) sent batches of 5 messages, 100
 messages a second for 5 minutes, about 30,000 messages over 100 keys. Each message carried a key

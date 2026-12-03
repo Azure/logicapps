@@ -108,7 +108,8 @@ The export window starts at 08:12, so it also holds the smoke run. Its `drainSec
 is from the first send to the last run end, not a true drain time: the sample did not drain.
 Custom queries in `queries/` give the per-workflow numbers above.
 
-The queue didn't drain. After 20 minutes, no run ended, though the app kept starting runs.
+The queue didn't drain. Only 64 of the 251 parent runs that started finished in the measured
+window. Later, runs stopped finishing while the app kept starting new ones.
 Messages stayed small, but each run still loaded the whole blob.
 
 Sends, completions, backlog, instance count, CPU, and memory per minute:
