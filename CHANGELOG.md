@@ -1,5 +1,25 @@
 # Azure Logic Apps (Standard)
 
+## Bundle and NuGet version 1.200.x
+- **Service Bus** built-in connector: Fixed a problem where message settlement might fail with a Secure Sockets Layer (SSL) error in scaled-out stateful workflows.
+- **SAP** built-in connector: Fixed a problem where generating deeply nested BizTalk XML or plain XML IDocs might cause a stack overflow.
+- **NMS** built-in connector: Added queue and topic prefetch options for ActiveMQ, a configurable session limit per connection, an optional write access probe in **Check destination access**, and support to check topic read access without consuming messages. Fixed repeated queue message delivery, subscription gaps for non-durable topic triggers, connection timeout and failover behavior, incoming frame size validation, and preservation of custom properties and zero-byte binary messages. Invalid connection URI settings and malformed binary input now return validation errors, and cleanup failures no longer mask send results. Loading this connector no longer prevents Service Bus-triggered workflows from starting.
+- **Parse XML with schema action**: Fixed validation for required complex choices. Empty or metadata-only arrays no longer satisfy required content, while optional choices and nil values remain supported.
+- **Built-in connector output schemas**: Fixed DB2, SMTP, and Azure Queue operation output schemas to match runtime responses.
+- **Split On trigger**: Fixed a problem where retries might repeatedly create child jobs for the same workflow run.
+- **JDBC** built-in connector: Added an option to disable connection pooling so each action opens a new database connection. This option avoids reusing connections closed by the server.
+- **Knowledge Hub**: Improved errors for Azure Cosmos DB and Azure OpenAI failures. Errors now identify the failure and suggest recovery steps.
+- **Agent actions**: Added support for direct GPT-6 and later models through the Responses application programming interface (API). These models can now invoke tools in Standard workflows.
+- **Logic Apps SDK**: Added support to configure action and trigger settings in generated fluent APIs for managed and built-in connectors.
+- **Workflow validation**: Improved validation errors for invalid duration values to identify the affected property.
+- **EDIFACT Decode action**: Fixed a problem where an empty qualifier with no matching agreement left the workflow run running and retrying indefinitely. The action now fails with 'AgreementNotFound'.
+- **Event Hubs** built-in connector: Fixed a problem where triggers using concurrency control might intermittently fail during listener restarts.
+- **Convert time zone action**: Fixed a problem where base times with an explicit offset or 'Z' failed during a repeated daylight saving time hour. Ambiguous local times without an offset still return an error.
+- **Workflow endpoints**: Added support for any custom route prefix on direct access endpoints.
+- **Salesforce** built-in connector: Fixed a problem where this connector might prevent a Standard logic app from starting, leaving its workflows unavailable.
+- Various bug fixes and improvements
+<br><br>
+
 ## Bundle and NuGet version 1.194.44
 - **Workflow unit testing** (breaking change): Codeless assertion-based unit tests are no longer supported. Migrate affected tests to programmatic unit tests with explicit trigger and action mocks. Test results now include agent action outputs, such as chat history and tool call results.
 - **Node.js**: Updated the default runtime version to 22 for local development and generated infrastructure templates.
