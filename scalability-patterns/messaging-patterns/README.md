@@ -165,6 +165,36 @@ A `results` queue is always created. App settings always include `serviceBus_ful
   `extensions.serviceBus.maxMessageBatchSize`, then the default 20. A backlog can return up to
   1000 messages, so set `maxMessageBatchSize` to 100 or less when you use `splitOn` with concurrency.
 
+## Test setup
+
+The pattern docs report results from these runs. Results depend on message size, workflow
+design, plan, region, and downstream systems, so treat them as examples, not service limits.
+
+- **Load**: Azure Load Testing ran each pattern's Locust script. It sent about 1 KB JSON orders
+  in batches, at a fixed rate or in a burst, for 3 to 15 minutes, then let the app drain.
+- **Latency**: from each message's `sentAtUtc` to the end of the run or child workflow.
+  **Drain time**: from the first send to the last run end. **Instances**: distinct
+  `cloud_RoleInstance` values that sent telemetry.
+- **Sample runs**: WS1 plan, 1 to 2 minimum instances, 20 maximum. Service Bus Standard, or
+  Premium with 1 messaging unit for large messages. `prefetchCount` 0. Cosmos DB downstream.
+  Settings differ per sample, so these runs show how each design behaves but don't rank them.
+- **Large-scale runs** (pattern 1a): WS3 plan, 10 always-ready instances, 100 maximum, runtime
+  scale monitoring on, 4 or 6 storage accounts. Service Bus Premium with 4 messaging units.
+  Cosmos DB autoscale up to 80,000 RU/s. 16 senders in West US 3. Service Bus CPU peaked at
+  18% and Cosmos DB returned no 429 responses.
+- **Charts**: each timeline has Load and processing, Scale-out, and Resources panels. Memory
+  sits near 50% even when idle, so watch its changes, not its level. In workflow diagrams, red
+  dashed arrows show steps that run after a failure or timeout.
+
+Other findings from the runs:
+
+- A Standard tier namespace throttled at about 1,070 messages a second.
+- Changing an app setting restarts the host, which pauses processing.
+- `createArray()` with no arguments fails. Use `json('[]')`.
+- Stateless workflows don't support Wait, and a stateless For each failed with more than 100 items.
+- With Cosmos DB capped at 30,000 RU/s, about 581,000 messages weren't processed. The trigger had
+  already completed them, so size the downstream store for peak load.
+
 ## Known issues
 
 - Azure Load Testing spends about 3.5 minutes provisioning before it sends load.
