@@ -1,0 +1,44 @@
+{
+  "$comment": "Strict order per key. Session-enabled queue, sessionId = key, session trigger (onNewMessagesFromQueueSession) with a sequential For each that upserts each message to Cosmos and completes it in the session. A failure stops the rest of the batch, abandons the failed message and closes the session. Needs VNet integration and private ports; see README.md.",
+  "location": "westus3",
+  "fallbackLocation": "swedencentral",
+  "planSku": "WS1",
+  "maximumElasticWorkerCount": 20,
+  "minimumElasticInstanceCount": 1,
+  "functionsRuntimeScaleMonitoringEnabled": true,
+  "serviceBusSku": "Standard",
+  "queues": [
+    {
+      "name": "orders",
+      "requiresSession": true,
+      "lockDuration": "PT1M",
+      "maxDeliveryCount": 5,
+      "maxSizeInMegabytes": 5120
+    }
+  ],
+  "topics": [],
+  "extraAppSettings": {
+    "Microsoft.Azure.Workflows.ServiceProviders.ServiceBus.MessageReceiverPoolSizePerProcessorCount": "1024"
+  },
+  "hostSettings": {},
+  "loadTest": {
+    "queueName": "orders",
+    "engineInstances": 1,
+    "users": 20,
+    "spawnRate": 20,
+    "batchSize": 5,
+    "batchesPerUserPerSecond": 1,
+    "durationMinutes": 5,
+    "env": {
+      "KEY_COUNT": "100",
+      "TOTAL_USERS": "20",
+      "USE_SESSIONS": "1"
+    }
+  },
+  "drainMinutes": 15,
+  "measurement": {
+    "workflowName": "orders-strict-order-session"
+  }
+}
+
+
