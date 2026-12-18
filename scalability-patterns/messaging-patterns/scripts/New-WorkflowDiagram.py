@@ -12,6 +12,7 @@ This is a generated diagram, not a designer screenshot.
 import json
 import os
 import sys
+import textwrap
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from importlib import import_module  # noqa: E402
@@ -265,7 +266,7 @@ def main():
     title = sys.argv[3] if len(sys.argv) > 3 else workflow_name
     definition = document["definition"]
     trigger_name, trigger = next(iter(definition.get("triggers", {}).items()))
-    details = trigger_details(trigger)
+    details = [wrapped for line in trigger_details(trigger) for wrapped in textwrap.wrap(line, 52, break_on_hyphens=False)]
     body = Block(definition.get("actions", {}))
 
     trigger_height = 0.45 + 0.25 * len(details)

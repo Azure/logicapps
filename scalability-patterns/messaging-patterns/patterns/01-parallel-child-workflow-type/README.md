@@ -1,6 +1,6 @@
 # Child type: stateless or stateful child workflow
 
-This sample supports the [Process messages in parallel](https://learn.microsoft.com/azure/logic-apps/scalability-patterns/messaging-patterns/pattern-01-process-messages-in-parallel#stateful-or-stateless-child) article. It holds the full test setup, results, and charts.
+This sample supports the [Process messages in parallel](https://learn.microsoft.com/azure/logic-apps/scalability-patterns/messaging-patterns/pattern-01-process-messages-parallel#stateful-or-stateless-child) article. It holds the full test setup, results, and charts.
 
 ## What it shows
 

@@ -1,6 +1,6 @@
 # Pattern 1: Maximum throughput, steady high load
 
-This sample supports the [Process messages in parallel](https://learn.microsoft.com/azure/logic-apps/scalability-patterns/messaging-patterns/pattern-01-process-messages-in-parallel) article. It holds the full test setup, results, charts, and queries.
+This sample supports the [Process messages in parallel](https://learn.microsoft.com/azure/logic-apps/scalability-patterns/messaging-patterns/pattern-01-process-messages-parallel) article. It holds the full test setup, results, charts, and queries.
 
 ## What it shows
 
